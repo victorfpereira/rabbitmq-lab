@@ -1,0 +1,36 @@
+compra:
+  idempotency:
+    ttl: 24h
+  exchange: compra.exchange
+  queue: compra.queue
+  routing-key: compra.criada
+  dlx: compra.dlx
+  dlq: compra.dlq
+  dlq-routing-key: compra.dead
+  # x-message-ttl na fila compra.dlq (Duration → ms). 0 = sem TTL.
+  # Rabbit NÃO altera args de fila existente → PRECONDITION_FAILED se divergir.
+  # Lab: .\scripts\recriar-compra-dlq.ps1 e reinicie os apps (ver README).
+  dlq-ttl: 24h
+  outbox:
+    # Poll do publisher no producer-api (PENDING → Rabbit → SENT)
+    poll-interval-ms: 1000
+    batch-size: 50
+  retry:
+    max-retries: 3
+    initial-interval-ms: 500
+    multiplier: 2.0
+    max-interval-ms: 2000
+  topic:
+    exchange: compra.topic
+    routing-key-criada: compra.criada
+    routing-key-cancelada: compra.cancelada
+    queue-criada: compra.topic.criada
+    queue-cancelada: compra.topic.cancelada
+    queue-audit: compra.topic.audit
+    binding-criada: compra.criada
+    binding-cancelada: compra.cancelada
+    binding-audit: compra.*
+  fanout:
+    exchange: compra.fanout
+    queue-email: compra.fanout.email
+    queue-sms: compra.fanout.sms

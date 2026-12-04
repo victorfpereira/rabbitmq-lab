@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: mensageria
+    orgId: 1
+    folder: Mensageria
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards

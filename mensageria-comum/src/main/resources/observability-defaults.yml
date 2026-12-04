@@ -1,0 +1,41 @@
+# Tracing Micrometer → OpenTelemetry → OTLP (Jaeger local)
+# Jaeger all-in-one aceita traces; NÃO aceita metrics/logs OTLP → 404 em /v1/metrics
+# Métricas de produto: scrape Prometheus em /actuator/prometheus
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    prometheus:
+      access: unrestricted
+  tracing:
+    sampling:
+      probability: 1.0
+    baggage:
+      remote-fields:
+        - correlationId
+      correlation:
+        fields:
+          - correlationId
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4318/v1/traces
+  # Desliga export de metrics OTLP (starter-opentelemetry habilita por padrão)
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
+spring:
+  rabbitmq:
+    template:
+      observation-enabled: true
+    listener:
+      simple:
+        observation-enabled: true

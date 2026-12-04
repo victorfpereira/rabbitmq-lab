@@ -1,0 +1,66 @@
+services:
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: mensageria-rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+
+  redis:
+    image: redis:7-alpine
+    container_name: mensageria-redis
+    ports:
+      - "6379:6379"
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: mensageria-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: mensageria
+      POSTGRES_USER: mensageria
+      POSTGRES_PASSWORD: mensageria
+
+  # Jaeger all-in-one: UI + OTLP (HTTP 4318 / gRPC 4317)
+  jaeger:
+    image: jaegertracing/all-in-one:1.64.0
+    container_name: mensageria-jaeger
+    ports:
+      - "16686:16686"
+      - "4317:4317"
+      - "4318:4318"
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+
+  # Prometheus scrapeia apps no host (Docker Desktop: host.docker.internal)
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: mensageria-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=24h"
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    container_name: mensageria-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_DEFAULT_THEME: dark
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus

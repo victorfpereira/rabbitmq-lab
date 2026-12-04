@@ -1,0 +1,134 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Outbox PENDING",
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "id": 1,
+      "targets": [
+        {
+          "expr": "mensageria_outbox{status=\"PENDING\",application=\"producer-api\"}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short" } }
+    },
+    {
+      "type": "stat",
+      "title": "Outbox SENT (gauge)",
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "id": 2,
+      "targets": [
+        {
+          "expr": "mensageria_outbox{status=\"SENT\",application=\"producer-api\"}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Fila compra.queue",
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "id": 3,
+      "targets": [
+        {
+          "expr": "mensageria_rabbit_queue_messages{queue=\"compra.queue\",application=\"consumer-worker\"}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "DLQ compra.dlq",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "id": 4,
+      "targets": [
+        {
+          "expr": "mensageria_rabbit_queue_messages{queue=\"compra.dlq\",application=\"consumer-worker\"}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Compras por status (Postgres)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "id": 5,
+      "targets": [
+        {
+          "expr": "mensageria_compras{application=\"producer-api\"}",
+          "legendFormat": "{{status}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Contadores producer",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "id": 6,
+      "targets": [
+        {
+          "expr": "rate(mensageria_producer_accepted_total{application=\"producer-api\"}[1m])",
+          "legendFormat": "accepted/s",
+          "refId": "A"
+        },
+        {
+          "expr": "rate(mensageria_producer_already_processed_total{application=\"producer-api\"}[1m])",
+          "legendFormat": "already_processed/s",
+          "refId": "B"
+        },
+        {
+          "expr": "rate(mensageria_outbox_published_total{application=\"producer-api\"}[1m])",
+          "legendFormat": "outbox_published/s",
+          "refId": "C"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Contadores consumer",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
+      "id": 7,
+      "targets": [
+        {
+          "expr": "rate(mensageria_consumer_processada_total{application=\"consumer-worker\"}[1m])",
+          "legendFormat": "processada/s",
+          "refId": "A"
+        },
+        {
+          "expr": "rate(mensageria_consumer_falhada_total{application=\"consumer-worker\"}[1m])",
+          "legendFormat": "falhada/s",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Depth filas Rabbit",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
+      "id": 8,
+      "targets": [
+        {
+          "expr": "mensageria_rabbit_queue_messages{application=\"consumer-worker\"}",
+          "legendFormat": "{{queue}}",
+          "refId": "A"
+        }
+      ]
+    }
+  ],
+  "schemaVersion": 39,
+  "tags": ["mensageria", "lab"],
+  "templating": { "list": [] },
+  "time": { "from": "now-15m", "to": "now" },
+  "timezone": "browser",
+  "title": "Mensageria Lab",
+  "uid": "mensageria-lab",
+  "version": 1
+}
