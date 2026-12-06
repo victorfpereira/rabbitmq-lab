@@ -1,8 +1,29 @@
-# Mensageria — lab Spring Boot + RabbitMQ
+# RabbitMQ Lab
 
-Laboratório incremental de **mensageria** em Java: do `POST /compras` até outbox, DLQ, tracing e métricas — com producer e consumer em processos separados.
+[![CI](https://github.com/victorfpereira/rabbitmq-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/victorfpereira/rabbitmq-lab/actions/workflows/ci.yml)
 
-Guia da evolução (ordem dos passos e conceitos): [`docs/evolucao-mensageria.md`](docs/evolucao-mensageria.md).
+Laboratório incremental de **mensageria com RabbitMQ** em Java — espelho didático do [kafka-lab](https://github.com/victorfpereira/kafka-lab).
+
+Guia de estudo: [`docs/evolucao-mensageria.md`](docs/evolucao-mensageria.md).  
+Cobertura / JaCoCo: [`docs/cobertura-testes.md`](docs/cobertura-testes.md).
+
+## O que aprendi: Rabbit vs Kafka
+
+Mesmo fluxo de negócio nos dois labs (`POST /compras` → outbox → processar → DLQ/DLT). O que muda é o modelo do broker.
+
+| No lab | RabbitMQ (aqui) | Kafka ([kafka-lab](https://github.com/victorfpereira/kafka-lab)) |
+|--------|-----------------|------------------------------------------------------------------|
+| Entrega | **Exchange → fila**; binding decide quem recebe | **Tópico + partições**; consumer **group** reparte partições |
+| Fan-out | **Fanout exchange** ou várias filas no mesmo exchange | Vários **groups** no mesmo tópico (cada um lê o log) |
+| Progresso | **Ack** (ou nack/requeue) por mensagem | **Offset** commitado por partição/group |
+| Falha | Retry + **DLX/DLQ** (`compra.dlq`) | Retry Spring Kafka → tópico **DLT** (`compra.dlq`) |
+| TTL mortas | `x-message-ttl` na fila DLQ | `retention.ms` no DLT |
+
+**Iguais nos dois:** idempotência Redis, Postgres de domínio, transactional outbox, reprocess admin da DLQ/DLT, OTel/Prometheus/Grafana, CI com Testcontainers.
+
+**Quando escolher (pelo que o lab mostra):**
+- **Rabbit** — filas de trabalho, roteamento AMQP (direct/topic/fanout), ack simples, UI de management.
+- **Kafka** — log de eventos, replay/offset, escala por partição, vários consumers independentes no mesmo stream.
 
 ## Objetivo
 
@@ -13,12 +34,13 @@ Aprender, na prática:
 - **retry + DLQ** com reprocessamento manual e TTL
 - **transactional outbox** (não publicar no broker dentro do request HTTP)
 - **OpenTelemetry → Jaeger** e **Prometheus → Grafana**
+- testes: **JUnit 5 + Mockito** · **JaCoCo** · ITs com Testcontainers
 
 ## O que este lab NÃO faz
 
 Limites conscientes (YAGNI didático — não é bug):
 
-- **Sem auth / multi-tenant / rate limit** — foco é mensageria.
+- **Sem auth / multi-tenant / rate limit** — foco é mensageria (no kafka-lab o admin DLT tem HTTP Basic).
 - **Sem claim/lock no outbox** — crash entre publish e `SENT` pode republicar; a idempotência do consumer absorve.
 - **Demos topic/fanout publicam direto** no broker (atalho); só o `POST /compras` usa outbox.
 - **Sem máquina de estados rígida** em `CompraStatus` — transitions simples via upsert.
@@ -36,8 +58,9 @@ Limites conscientes (YAGNI didático — não é bug):
 | `mensageria-comum` | DTOs, topologia AMQP, JPA, métricas |
 | RabbitMQ / Redis / Postgres | broker, idempotência, domínio |
 | Jaeger / Prometheus / Grafana | traces e métricas |
+| GitHub Actions | CI com Testcontainers |
 
-## Como subir (rápido)
+## Como subir
 
 ```bash
 # 1) Infra
@@ -47,12 +70,15 @@ docker compose up -d
 ./mvnw -pl producer-api,consumer-worker -am test   # Linux/macOS
 .\mvnw.cmd -pl producer-api,consumer-worker -am test  # Windows
 
+# Relatório JaCoCo (após test)
+# abrir */target/site/jacoco/index.html
+
 # 3) Apps — consumer primeiro
 ./mvnw -pl consumer-worker -am spring-boot:run
 ./mvnw -pl producer-api -am spring-boot:run
 ```
 
-Smoke:
+## Smoke
 
 ```bash
 curl -si -X POST http://localhost:8080/compras \
@@ -61,6 +87,23 @@ curl -si -X POST http://localhost:8080/compras \
   -d '{"idempotencyKey":"compra-1","produtoId":"SKU-1","quantidade":1,"clienteId":"cli-9"}'
 
 curl -s http://localhost:8080/compras/compra-1
+
+docker exec -it mensageria-postgres psql -U mensageria -d mensageria \
+  -c "SELECT id, idempotency_key, status, sent_at FROM outbox ORDER BY id DESC LIMIT 5;"
+```
+
+## Fluxo principal
+
+```text
+POST /compras
+  → Redis (idempotência API)
+  → TX Postgres: compra RECEBIDA + outbox PENDING
+  → OutboxPublisher (@Scheduled) → Rabbit (direct)
+  → consumer → PROCESSADA | retries → DLQ + FALHA
+       ↑ POST /admin/dlq/reprocess (:8081) / TTL na DLQ
+
+Paralelo (demos): topic + fanout (publish direto)
+Observabilidade: X-Correlation-Id + traceId (Jaeger) · métricas (Grafana)
 ```
 
 ## Links úteis (com compose no ar)
@@ -73,116 +116,33 @@ curl -s http://localhost:8080/compras/compra-1
 | Grafana | http://localhost:3000 (`admin`/`admin`) → **Mensageria Lab** |
 | Health producer / consumer | http://localhost:8080/actuator/health · http://localhost:8081/actuator/health |
 | Prometheus scrape | http://localhost:8080/actuator/prometheus · `:8081` |
-
-## Mapa dos conceitos
-
-```text
-POST /compras
-    → Redis (idempotência API)
-    → TX Postgres: compra RECEBIDA + outbox PENDING
-    → OutboxPublisher (@Scheduled) → Rabbit (direct)
-    → consumer → PROCESSADA | retries → DLQ + FALHA
-         ↑ reprocess admin (:8081) / TTL na DLQ
-
-Paralelo (demos): topic + fanout (publish direto)
-Observabilidade: X-Correlation-Id + traceId (Jaeger) · métricas (Grafana)
-```
-
-| Conceito | Onde no lab |
-|----------|-------------|
-| Direct / DLX / DLQ | `compra.exchange` → `compra.queue` → `compra.dlq` |
-| Topic / Fanout | demos `/compras/demo/topic/*` e `/fanout` |
-| Idempotência | Redis `idempotency:producer:*` / `consumer:*` |
-| Outbox | tabela `outbox` + scheduler no producer |
-| Persistência | tabela `compra` (`RECEBIDA`…`PROCESSADA`/`FALHA`) |
-| Tracing | OTel → Jaeger (OTLP `:4318`) |
-| Métricas | `/actuator/prometheus` → Prometheus → Grafana |
-
-## Ordem do guia (`docs/evolucao-mensageria.md`)
-
-1. Compra + direct + idempotência  
-2. Retry + DLQ  
-3. Topic  
-4. Fanout  
-5. Redis  
-6. Split producer / consumer  
-7. Correlation id + health  
-8. Postgres  
-9. TTL + reprocess DLQ  
-10. OpenTelemetry / Jaeger  
-11. Outbox  
-12. Prometheus / Grafana  
-13. **CI GitHub Actions**
-
-## Estrutura do repo
-
-```
-mensageria/
-├── .github/workflows/ci.yml
-├── docker-compose.yml
-├── observability/          # Prometheus + Grafana provision
-├── scripts/                # ex.: recriar-compra-dlq.ps1
-├── docs/evolucao-mensageria.md
-├── mensageria-comum/
-├── producer-api/
-└── consumer-worker/
-```
+| Admin DLQ | `POST :8081/admin/dlq/reprocess?max=10` |
 
 ## CI
 
-Workflow: [`.github/workflows/ci.yml`](.github/workflows/ci.yml)
+Badge no topo → workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (`Build & Testcontainers`).
 
-- Trigger: `push` / `pull_request` em `main`, `master`, `hom`, `dev`
-- Runner: `ubuntu-latest` (Docker disponível para Testcontainers)
-- Comando: `./mvnw -B -pl producer-api,consumer-worker -am test`
+- Trigger: `push` / `pull_request` em `main` · `master` · `hom` · `dev`
+- JDK 21 Temurin + `./mvnw -B -pl producer-api,consumer-worker -am test`
+- Testcontainers (RabbitMQ / Redis / Postgres) no runner
 
----
+## Testes
+
+| Tipo | Onde | O que valida |
+|------|------|--------------|
+| Unitários | `*/src/test/...` (Mockito) | Outbox, idempotência, consumer, DLQ, correlation |
+| Integração | `producer-api` / `consumer-worker` | Fluxo real com Testcontainers |
+| Cobertura | JaCoCo | [`docs/cobertura-testes.md`](docs/cobertura-testes.md) |
+
+```bash
+./mvnw -B -pl producer-api,consumer-worker -am test
+```
+
+## Ordem do guia
+
+Ver [`docs/evolucao-mensageria.md`](docs/evolucao-mensageria.md) (passos 1–13 + CI).
 
 ## Detalhes operacionais
-
-### Módulos e portas
-
-| Módulo | Papel | Porta |
-|--------|-------|-------|
-| `mensageria-comum` | DTOs, topologia AMQP, Redis, JPA, defaults OTel/métricas | — |
-| `producer-api` | `POST/GET /compras` + demos + outbox publisher | **8080** |
-| `consumer-worker` | listeners + DLQ admin | **8081** |
-
-### Schema (Hibernate `ddl-auto: update`)
-
-**compra:** `id`, `idempotency_key` (unique), `produto_id`, `quantidade`, `cliente_id`, `status` (`RECEBIDA`\|`PROCESSADA`\|`FALHA`\|`REPROCESSANDO`), `correlation_id`, `created_at`, `updated_at`.
-
-**outbox:** `id`, `idempotency_key` (unique), `exchange`, `routing_key`, `payload` (JSON), `correlation_id`, `status` (`PENDING`\|`SENT`), `created_at`, `sent_at`.
-
-### Testes locais
-
-```bash
-./mvnw -pl producer-api,consumer-worker -am test
-```
-
-| Módulo | Classe | O que valida |
-|--------|--------|--------------|
-| `producer-api` | `CompraProducerIdempotencyTest` | POST + Redis + outbox SENT + 1 msg na fila |
-| `producer-api` | `OutboxPatternTest` | TX `RECEBIDA` + outbox → Rabbit |
-| `producer-api` | `CompraConsultaTest` | GET `/compras/{key}` |
-| `consumer-worker` | `CompraConsumerTest` | `PROCESSADA` / `FALHA` + DLQ |
-| `consumer-worker` | `DlqReprocessTest` | reprocess limpa Redis → `PROCESSADA` |
-
-### Outbox (caminho principal do POST)
-
-O POST **não** chama `RabbitTemplate` direto:
-
-1. Idempotência Redis (fallback Postgres)  
-2. TX: `compra=RECEBIDA` + `outbox=PENDING`  
-3. `OutboxPublisher` publica e marca `SENT`  
-4. Consumer → `PROCESSADA` / `FALHA`
-
-Demos topic/fanout e reprocess DLQ publicam direto (atalhos).
-
-```bash
-docker exec -it mensageria-postgres psql -U mensageria -d mensageria \
-  -c "SELECT id, idempotency_key, status, sent_at FROM outbox ORDER BY id DESC LIMIT 10;"
-```
 
 ### Demos e DLQ
 
@@ -199,21 +159,6 @@ Se aparecer `PRECONDITION_FAILED` / `inequivalent arg 'x-message-ttl'` na `compr
 ```powershell
 .\scripts\recriar-compra-dlq.ps1
 # ou Delete na UI http://localhost:15672 → Queues → compra.dlq
-```
-
-### Observabilidade
-
-- Traces: OTLP → Jaeger; logs `[corr=... trace=...]`
-- Metrics OTLP **off** (Jaeger não aceita `/v1/metrics`); use Prometheus
-- Métricas: `mensageria_compras`, `mensageria_outbox`, `mensageria_rabbit_queue_messages`, contadores `mensageria_producer_*` / `mensageria_consumer_*` / `mensageria_outbox_published_total`
-
-Desligar traces:
-
-```yaml
-management:
-  tracing:
-    export:
-      enabled: false
 ```
 
 ### Redis

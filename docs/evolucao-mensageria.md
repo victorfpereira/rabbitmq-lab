@@ -2,6 +2,9 @@
 
 Guia do que construímos em `C:\projetos\testesx\mensageria`: conceitos, ordem das mudanças e como usar o estado atual.
 
+Comparação Rabbit vs Kafka e badge CI: [`README.md`](../README.md).  
+Cobertura (JUnit 5 + Mockito + JaCoCo): [`cobertura-testes.md`](cobertura-testes.md).
+
 ---
 
 ## 1. Objetivo
@@ -17,6 +20,7 @@ Experimentar **mensageria** com **RabbitMQ** em Java/Spring Boot, partindo de um
 - persistência Postgres + TTL/reprocessamento da DLQ
 - OpenTelemetry / Jaeger (trace HTTP → AMQP → consumer)
 - Outbox, Prometheus/Grafana e **CI GitHub Actions**
+- testes unitários (Mockito) + cobertura JaCoCo
 
 ---
 
